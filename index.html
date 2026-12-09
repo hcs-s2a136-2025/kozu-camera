@@ -12,7 +12,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,"Hiragino Sans",sans-serif;overflow:hidden;touch-action:none}
 #app{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
-#stage{position:relative;flex:1;min-height:0;overflow:hidden;background:#111}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+#frame{position:relative;overflow:hidden;background:#111;flex:none}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #video.mirror{transform:scaleX(-1)}
 #ref{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;display:none}
@@ -56,9 +57,11 @@ button.on{background:#ffd54a;color:#000}
   </div>
   <div id="presets"></div>
   <div id="stage">
-    <video id="video" playsinline muted autoplay></video>
-    <img id="ref" alt="">
-    <canvas id="ov"></canvas>
+    <div id="frame">
+      <video id="video" playsinline muted autoplay></video>
+      <img id="ref" alt="">
+      <canvas id="ov"></canvas>
+    </div>
     <div class="hint" id="hint"></div>
     <div id="msg">
       <div>カメラを使って、画面に構図ガイドを重ねて撮るアプリだよ。</div>
@@ -68,6 +71,7 @@ button.on{background:#ffd54a;color:#000}
   </div>
   <div id="bar">
     <button class="side" id="bRef">参考<br>写真</button>
+    <button class="side" id="bRatio">比率</button>
     <button id="shutter" aria-label="撮影"></button>
     <button class="side" id="bFlip">切替</button>
   </div>
@@ -253,8 +257,25 @@ function startLevel(){
 }
 
 /* ---------- 描画 ---------- */
+/* ---------- 比率 ---------- */
+const RATIOS=[['全画面',null],['3:4',3/4],['4:5',4/5],['1:1',1],['9:16',9/16],['16:9',16/9]];
+let ratioIdx=Math.min(Math.max(store.get('ratio',0),0),RATIOS.length-1);
+const frame=$('frame');
+function layoutFrame(){
+  const sw=stage.clientWidth,sh=stage.clientHeight,q=RATIOS[ratioIdx][1];
+  let w=sw,h=sh;
+  if(q){w=sw;h=w/q;if(h>sh){h=sh;w=h*q}}
+  frame.style.width=Math.floor(w)+'px';frame.style.height=Math.floor(h)+'px';
+  $('bRatio').textContent=RATIOS[ratioIdx][0];
+}
+$('bRatio').onclick=()=>{
+  ratioIdx=(ratioIdx+1)%RATIOS.length;store.set('ratio',ratioIdx);resize();
+  hint('比率: '+RATIOS[ratioIdx][0]);
+};
+
 function resize(){
-  const r=stage.getBoundingClientRect(),d=window.devicePixelRatio||1;
+  layoutFrame();
+  const r=frame.getBoundingClientRect(),d=window.devicePixelRatio||1;
   ov.width=Math.round(r.width*d);ov.height=Math.round(r.height*d);draw();
 }
 function line(x1,y1,x2,y2){ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
@@ -385,7 +406,7 @@ let blob=null;
 $('shutter').onclick=()=>{
   if(!video.videoWidth){hint('先にカメラを起動してね');return}
   const vw=video.videoWidth,vh=video.videoHeight;
-  const r=stage.getBoundingClientRect();
+  const r=frame.getBoundingClientRect();
   const s=Math.max(r.width/vw,r.height/vh);
   const sw=r.width/s,sh=r.height/s,sx=(vw-sw)/2,sy=(vh-sh)/2;
   const c=document.createElement('canvas');c.width=Math.round(sw);c.height=Math.round(sh);
