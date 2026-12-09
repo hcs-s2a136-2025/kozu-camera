@@ -24,6 +24,13 @@ button.on{background:#ffd54a;color:#000}
 #chips::-webkit-scrollbar,#tools::-webkit-scrollbar{display:none}
 #chips button,#tools button{white-space:nowrap;flex:none;font-size:13px}
 #tools{display:none;align-items:center;font-size:13px}
+#presets{display:none;gap:8px;overflow-x:auto;padding:8px 10px;scrollbar-width:none;background:rgba(0,0,0,.7);touch-action:pan-x}
+#presets::-webkit-scrollbar{display:none}
+#presets .pc{flex:none;width:64px;padding:4px 4px 5px;border-radius:12px;background:rgba(255,255,255,.12);font-size:10.5px;text-align:center;line-height:1.3}
+#presets .pc canvas{display:block;width:54px;height:72px;margin:0 auto 3px;border-radius:7px;background:#3a3a3a}
+#presets .pc.on{background:#ffd54a;color:#000}
+#presets .pc.on canvas{background:#6b6240}
+#presets .pt{flex:none;align-self:center;font-size:12px}
 #tools input[type=range]{width:90px}
 #bar{display:flex;align-items:center;justify-content:space-around;padding:12px 10px 14px;background:#000}
 #bar button.side{width:56px;height:56px;padding:0;font-size:12px;line-height:1.2}
@@ -47,6 +54,7 @@ button.on{background:#ffd54a;color:#000}
     <button id="tDel">保存した構図を削除</button>
     <label>参考写真の濃さ <input id="tOpa" type="range" min="10" max="90" value="40"></label>
   </div>
+  <div id="presets"></div>
   <div id="stage">
     <video id="video" playsinline muted autoplay></video>
     <img id="ref" alt="">
@@ -80,11 +88,65 @@ const store={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
 
+/* 映え構図プリセット（座標は画面に対する割合。r=角丸枠 c=円 l=線） */
+const PRESETS=[
+  {id:'full-c',name:'全身 中央',tip:'人物を枠に入れて、頭の上と足元に少し余白を残すと可愛いよ。',
+    shapes:[['r',.31,.26,.38,.64,.18,'人物'],['l',0,.5,1,.5]]},
+  {id:'full-l',name:'全身 左寄せ',tip:'左に人物、右に背景の余白。空気感のある一枚になるよ。',
+    shapes:[['r',.14,.28,.34,.62,.18,'人物']]},
+  {id:'full-small',name:'全身 引き',tip:'小さめに写して背景をたっぷり見せる、雰囲気重視の構図だよ。',
+    shapes:[['r',.40,.52,.20,.34,.2,'人物'],['l',0,.4,1,.4]]},
+  {id:'bust',name:'上半身',tip:'顔を上の三分割線あたりに置くと、バランスがいいよ。',
+    shapes:[['r',.22,.10,.56,.52,.22,'顔〜上半身']]},
+  {id:'top-food',name:'顔＋お皿',tip:'上に人物、下にお皿を丸く置く。カフェ映えの定番だよ。',
+    shapes:[['r',.30,.04,.40,.30,.16,'人物'],['c',.5,.64,.36,'お皿']]},
+  {id:'dish-top',name:'料理 真上',tip:'真上から丸いお皿を中央に。縁が円に合うように撮ってみて。',
+    shapes:[['c',.5,.5,.40,'お皿'],['l',.47,.5,.53,.5],['l',.5,.485,.5,.515]]},
+  {id:'dish-rect',name:'料理 横長',tip:'斜め上から、料理を横長の枠に収める。背景は少しぼかすといいよ。',
+    shapes:[['r',.12,.34,.76,.38,.12,'料理']]},
+  {id:'drink',name:'ドリンク',tip:'三分割線の左に縦長で置いて、右は空けておく。',
+    shapes:[['r',.18,.26,.22,.46,.12,'ドリンク']]},
+  {id:'l-line',name:'L字',tip:'人物や物を角に置いて、L字の余白を作る。',
+    shapes:[['l',.22,.12,.22,.82],['l',.22,.82,.82,.82],['r',.30,.30,.30,.50,.16,'被写体']]},
+  {id:'t-line',name:'T字（水平線）',tip:'水平線を上に置いて、人物は線の下に。海や川沿いに合うよ。',
+    shapes:[['l',0,.36,1,.36],['l',.5,.36,.5,.44],['r',.40,.42,.20,.46,.2,'人物']]},
+
+  /* ぬい撮り */
+  {id:'nui-c',cat:'ぬい',name:'ぬい 中央',tip:'目線の高さまでカメラを下げて、ぬいの顔を中央に。背景は少し遠くに。',
+    shapes:[['r',.26,.28,.48,.44,.3,'ぬい'],['l',0,.76,1,.76]]},
+  {id:'nui-drink',cat:'ぬい',name:'ぬい＋ドリンク',tip:'ぬいを左、ドリンクを右に置いて、ふたりでお茶してる感じにするよ。',
+    shapes:[['r',.08,.30,.40,.40,.3,'ぬい'],['r',.58,.34,.20,.40,.12,'ドリンク'],['l',0,.76,1,.76]]},
+  {id:'nui-sweets',cat:'ぬい',name:'ぬい＋スイーツ',tip:'ぬいを上、スイーツを手前に。少し斜め上から撮ると可愛いよ。',
+    shapes:[['r',.28,.12,.44,.34,.3,'ぬい'],['c',.5,.68,.26,'スイーツ']]},
+  {id:'nui-group',cat:'ぬい',name:'ぬい 並べ',tip:'真ん中を一番大きく、両脇を小さく。集合写真みたいになるよ。',
+    shapes:[['r',.05,.42,.26,.28,.3,'ぬい'],['r',.34,.30,.32,.40,.3,'ぬい'],['r',.69,.42,.26,.28,.3,'ぬい'],['l',0,.74,1,.74]]},
+  {id:'nui-hand',cat:'ぬい',name:'ぬい 手持ち',tip:'ぬいを手に乗せて、背景をぼかしたお出かけ感のある構図だよ。',
+    shapes:[['r',.28,.22,.44,.36,.3,'ぬい'],['r',.22,.66,.56,.22,.4,'手']]},
+  {id:'nui-scenery',cat:'ぬい',name:'ぬい 風景',tip:'ぬいを小さめに置いて、景色をたっぷり写す。旅行先で映えるよ。',
+    shapes:[['l',0,.40,1,.40],['r',.38,.56,.24,.28,.3,'ぬい']]},
+
+  /* アクスタ */
+  {id:'ax-c',cat:'アクスタ',name:'アクスタ 中央',tip:'台座をしっかり写して、机の線を水平にすると安定するよ。',
+    shapes:[['r',.34,.24,.32,.52,.06,'アクスタ'],['l',0,.78,1,.78]]},
+  {id:'ax-third',cat:'アクスタ',name:'アクスタ 左寄せ',tip:'三分割線の左に置いて、右に背景の余白を残す。',
+    shapes:[['r',.16,.26,.26,.50,.06,'アクスタ'],['l',0,.78,1,.78]]},
+  {id:'ax-sweets',cat:'アクスタ',name:'アクスタ＋スイーツ',tip:'アクスタを奥、スイーツを手前に置く。手前をぼかすのもありだよ。',
+    shapes:[['r',.12,.16,.28,.44,.06,'アクスタ'],['c',.62,.66,.24,'スイーツ']]},
+  {id:'ax-group',cat:'アクスタ',name:'アクスタ 集合',tip:'高さを少しずらして並べると、奥行きが出て見映えするよ。',
+    shapes:[['r',.08,.34,.22,.40,.06,'アクスタ'],['r',.38,.22,.24,.52,.06,'アクスタ'],['r',.70,.34,.22,.40,.06,'アクスタ'],['l',0,.78,1,.78]]},
+  {id:'ax-flat',cat:'アクスタ',name:'アクスタ 見下ろし',tip:'真上から机に置いて撮る。小物や花を周りに散らすと可愛いよ。',
+    shapes:[['r',.35,.28,.30,.44,.06,'アクスタ'],['c',.17,.2,.1,'小物'],['c',.84,.78,.1,'小物']]}
+];
+const CAT_OF={'full-c':'人物','full-l':'人物','full-small':'人物','bust':'人物','top-food':'料理','dish-top':'料理',
+  'dish-rect':'料理','drink':'料理','l-line':'人物','t-line':'人物'};
+PRESETS.forEach(p=>{if(!p.cat)p.cat=CAT_OF[p.id]||'人物'});
+const CATS=['全部','人物','料理','ぬい','アクスタ'];
+
 const BUILTIN=[
-  ['third','三分割'],['golden','黄金比'],['diag','対角線'],['cross','中央十字'],
+  ['pstrip','映え構図'],['third','三分割'],['golden','黄金比'],['diag','対角線'],['cross','中央十字'],
   ['square','正方形枠'],['level','水平器'],['mine','自分用']
 ];
-let active=store.get('active',{third:true});
+let active=store.get('active',{pstrip:true,pid:'full-c'});
 let saved=store.get('saved',[]);          // [{name, lines, ref}]
 let curLines=[];                          // 描いている線 (0-1正規化)
 let curRef=null;                          // 参考写真 dataURL
@@ -125,7 +187,62 @@ async function toggle(k){
   if(k==='mine'&&!active.mine){drawMode=false;$('tDraw').classList.remove('on')}
   persist();renderChips();showTools();draw();
 }
-function showTools(){$('tools').style.display=active.mine?'flex':'none';resize()}
+function showTools(){
+  $('tools').style.display=active.mine?'flex':'none';
+  $('presets').style.display=active.pstrip?'flex':'none';
+  if(active.pstrip)renderPresets();
+  resize();
+}
+
+/* ---------- 映え構図ストリップ ---------- */
+function drawShapes(c,W,H,list,scale,mir,thumb){
+  c.save();c.lineCap='round';c.lineJoin='round';
+  c.strokeStyle='rgba(255,236,160,.97)';c.fillStyle='rgba(255,255,255,.95)';
+  c.lineWidth=(thumb?1.3:2.2)*scale;
+  if(!thumb){c.shadowColor='rgba(0,0,0,.65)';c.shadowBlur=3*scale}
+  const X=x=>(mir?1-x:x)*W;
+  for(const s of list){
+    let lx=null,ly=null,label=null;
+    c.beginPath();
+    if(s[0]==='r'){
+      const [,x,y,w,h,r]=s,px=(mir?1-x-w:x)*W,py=y*H,pw=w*W,ph=h*H,rr=r*Math.min(pw,ph);
+      if(c.roundRect)c.roundRect(px,py,pw,ph,rr);else c.rect(px,py,pw,ph);
+      lx=px+pw/2;ly=py+ph/2;label=s[6];
+    }else if(s[0]==='c'){
+      const [,cx,cy,rw]=s;c.arc(X(cx),cy*H,rw*W,0,Math.PI*2);lx=X(cx);ly=cy*H;label=s[4];
+    }else if(s[0]==='l'){
+      const [,x1,y1,x2,y2]=s;c.moveTo(X(x1),y1*H);c.lineTo(X(x2),y2*H);
+    }
+    c.stroke();
+    if(!thumb&&label){
+      c.font=(14*scale)+'px -apple-system,sans-serif';c.textAlign='center';c.textBaseline='middle';
+      c.fillText(label,lx,ly);
+    }
+  }
+  c.restore();
+}
+function renderPresets(){
+  const box=$('presets');box.innerHTML='';
+  const mk=(onClick,html,on)=>{const b=document.createElement('button');b.className='pt'+(on?' on':'');b.innerHTML=html;b.onclick=onClick;return b};
+  const cat=active.pcat||'全部';
+  box.appendChild(mk(()=>{active.pid=null;persist();renderPresets();draw()},'なし',!active.pid));
+  box.appendChild(mk(()=>{active.pmirror=!active.pmirror;persist();renderPresets();draw()},'左右<br>反転',!!active.pmirror));
+  for(const c of CATS){
+    box.appendChild(mk(()=>{active.pcat=c;persist();renderPresets()},c,c===cat));
+  }
+  for(const p of PRESETS){
+    if(cat!=='全部'&&p.cat!==cat)continue;
+    const b=document.createElement('button');b.className='pc'+(active.pid===p.id?' on':'');
+    const cv=document.createElement('canvas');cv.width=108;cv.height=144;
+    drawShapes(cv.getContext('2d'),108,144,p.shapes,2,!!active.pmirror,true);
+    b.appendChild(cv);b.appendChild(document.createTextNode(p.name));
+    b.onclick=()=>{
+      active.pid=active.pid===p.id?null:p.id;persist();renderPresets();draw();
+      if(active.pid)hint(p.tip);
+    };
+    box.appendChild(b);
+  }
+}
 
 /* ---------- 水平器 ---------- */
 function startLevel(){
@@ -159,6 +276,10 @@ function paint(c,W,H,scale){
     c.beginPath();c.arc(W/2,H/2,5*scale,0,7);c.stroke()});
   if(active.square)stroke(1.2,()=>{
     const s=Math.min(W,H)*.92,x=(W-s)/2,y=(H-s)/2;c.strokeRect(x,y,s,s)});
+  if(active.pid){
+    const p=PRESETS.find(x=>x.id===active.pid);
+    if(p)drawShapes(c,W,H,p.shapes,scale,!!active.pmirror,false);
+  }
   if(active.level){
     const ok=Math.abs(roll)<1.5;
     stroke(ok?2.5:1.8,()=>{
